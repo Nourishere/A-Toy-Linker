@@ -80,6 +80,7 @@ int main(int argc, char **argv)
 	fclose(output);
 	free_buffers();
 	clean_segments_list();
+	clean_symbol_table();
 
 	return EXIT_SUCCESS;
 }
