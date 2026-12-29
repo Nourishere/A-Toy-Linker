@@ -23,11 +23,17 @@
 
 segments_list *seg_list = 0;
 
+// The current offset in the table that is used
+static unsigned int sym_table_offset = 0;
+
 // The global segments double array
 extern char **segments;
 
 // The global data array (data per file)
 extern uint32_t *data;
+
+// An array of symbol pointers (acts as a symbol table)
+symbol *symbol_table[SYMBOL_TABLE_SIZE];
 
 static int add_segment(void);
 

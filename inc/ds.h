@@ -22,6 +22,12 @@
 #define SYMS_BUFFER_SIZE 1024
 #define RELS_BUFFER_SIZE 1024
 #define DATA_SIZE 1024
+#define SYMBOL_TABLE_SIZE 128
+
+// Symbol Types
+typedef enum {
+	D, U
+} symbol_type;
 
 /*
  * Linked List to store the segments associated with all input files
@@ -42,5 +48,15 @@ typedef struct segments_list {
 	uint32_t *load_addr;	// Segment load addresses
 	uint32_t *data;		// Segments data
 } segments_list;
+
+/*
+ * A symbol entry
+ */
+typedef struct symbol {
+	char *name;
+	uint32_t value;
+	uint32_t segment;
+	symbol_type type;	// Use the above macros
+} symbol;
 
 #endif				//      __DS_H
