@@ -29,6 +29,9 @@ static unsigned int sym_table_offset = 0;
 // The global segments double array
 extern char **segments;
 
+// The global symbols double array
+extern char **symbols;
+
 // The global data array (data per file)
 extern uint32_t *data;
 
@@ -36,6 +39,7 @@ extern uint32_t *data;
 symbol *symbol_table[SYMBOL_TABLE_SIZE];
 
 static int add_segment(void);
+static void add_to_symbol_table(int nosyms);
 
 void set_file_allocation_data(int *meta, char *file_name)
 {
@@ -44,11 +48,13 @@ void set_file_allocation_data(int *meta, char *file_name)
 		puts("Error procssing meta data");
 		exit(1);
 	}
-	// We have the meta array and implicitly the segments double array set
-	if (!segments)
+	// As this function is called per input_file, we can use all
+	// the arrays from the parser module
+	if (!segments || !symbols)
 		exit(1);
 
 	add_segment();
+	add_to_symbol_table(meta[NOSYMS]);
 
 	segments_list *tail = seg_list;
 	while (tail->next)
@@ -64,17 +70,19 @@ void set_file_allocation_data(int *meta, char *file_name)
 			strlen(&segments[i][NOSEGS]));
 		// Copy address
 		line_offset = index_buffer(NOSYMS, segments[i]);
-		tail->load_addr[i] = atoi(&segments[i][line_offset]);
 		// Copy size
 		line_offset = index_buffer(2, segments[i]);
 		tail->size[i] = atoi(&segments[i][line_offset]);
 		// Copy data
 		tail->data[i] = data[i];
-	}
 
+		// Address is calculated later in `allocate`
+		tail->load_addr[i] = 0;
+	}
 }
 
 // Calculate and write segment data to output file
+// Update seg_list to contain the calculated load addresses
 void allocate(FILE *obj)
 {
 	uint32_t text_start;
@@ -82,14 +90,16 @@ void allocate(FILE *obj)
 	uint32_t bss_start;
 	uint32_t text_size = 0;
 	uint32_t data_size = 0;
+	uint32_t offset_addr = 0;
 
 	segments_list *temp = seg_list;
+
 	while (temp) {
 		text_size += temp->size[0];
 		data_size += temp->size[1];
-
 		temp = temp->next;
 	}
+
 	text_start = 0x1000;
 	data_start = ALIGN_UP(text_start + text_size, 0x1000);
 	bss_start = ALIGN_UP(data_start + data_size, 0x04);
@@ -98,42 +108,84 @@ void allocate(FILE *obj)
 	fseek(obj, text_start, SEEK_SET);
 	temp = seg_list;
 	while (temp) {
+		temp->load_addr[0] = text_start + offset_addr;
 		uint32_t text = temp->data[0];
 		while (text) {
 			fputc(text & 0xFF, obj);
 			text >>= 8;
+			offset_addr += 1;
 		}
+
 		temp = temp->next;
 	}
 
+	offset_addr = 0;
 	// Write .data
 	fseek(obj, data_start, SEEK_SET);
 	temp = seg_list;
 	while (temp) {
+		temp->load_addr[1] = data_start + offset_addr;
 		uint32_t data = temp->data[1];
 		while (data) {
 			fputc(data & 0xFF, obj);
 			data >>= 8;
+			offset_addr += 1;
 		}
 		temp = temp->next;
 	}
 
+	offset_addr = 0;
 	// Write .bss
 	fseek(obj, bss_start, SEEK_SET);
 	temp = seg_list;
 	while (temp) {
+		temp->load_addr[2] = bss_start + offset_addr;
 		uint32_t bss = temp->data[2];
-		temp = temp->next;
 		while (bss) {
 			fputc(bss & 0xFF, obj);
 			bss >>= 8;
+			offset_addr += 1;
 		}
+		temp = temp->next;
 	}
 
 }
 
+// Add symbols of a file to symbol table
+static void add_to_symbol_table(int nosyms)
+{
+	for (int i = 0; i < nosyms; i++) {
+		// Allocate a new spot in the table
+		symbol_table[sym_table_offset] = malloc(sizeof(struct symbol));
+		symbol_table[sym_table_offset]->name = malloc(NAME_BUFF_LEN);
+
+		int sym_index = index_buffer(0, symbols[i]);
+		// Copy the name
+		strncpy(symbol_table[sym_table_offset]->name,
+			&symbols[i][sym_index],
+			strlen(&symbols[i][sym_index]));
+		// Copy the value
+		sym_index = index_buffer(1, symbols[i]);
+		symbol_table[sym_table_offset]->value = atoi(&symbols[i][sym_index]);
+		// Copy the segment number
+		sym_index = index_buffer(2, symbols[i]);
+		symbol_table[sym_table_offset]->segment = atoi(&symbols[i][sym_index]);
+		// Copy the type
+		sym_index = index_buffer(3, symbols[i]);
+		if (strncmp(&symbols[i][sym_index], "U", 1)) {
+			symbol_table[sym_table_offset]->type = U;
+		} else if (strncmp(&symbols[i][sym_index], "D", 1)) {
+			symbol_table[sym_table_offset]->type = D;
+		} else {
+			exit(1);
+		}
+
+		sym_table_offset += 1;
+	}
+}
+
 // Clean the segments linked list
-int clean_segments_list(void)
+void clean_segments_list(void)
 {
 	segments_list *temp = seg_list;
 	segments_list *temp_next;
@@ -151,7 +203,14 @@ int clean_segments_list(void)
 		free(temp);
 		temp = temp_next;
 	}
-	return 0;
+}
+
+void clean_symbol_table(void)
+{
+	for (unsigned int i = 0; i < sym_table_offset; i++) {
+		free(symbol_table[i]->name);
+		free(symbol_table[i]);
+	}
 }
 
 static int add_segment(void)
