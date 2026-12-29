@@ -176,8 +176,6 @@ void process_symbols(int *meta, FILE *input, FILE *output)
 					exit(1);
 				}
 				// Write the name of the segment to the output
-				token_index =
-				    index_buffer(seg_num, segments[i]);
 				fwrite(&segments[seg_num][0], 1,
 				       strlen(&segments[seg_num][0]), output);
 				fwrite("\n", 1, 1, output);
